@@ -7,6 +7,11 @@ All notable changes to LuxControl are documented here.
 ### Changed
 
 - Release builds are signed with Developer ID and notarized. Installation no longer asks anyone to clear the quarantine attribute.
+- Menu display selection, the brightness slider, and Boost now share one session, so a display refresh does not overwrite a value while it is being edited.
+
+### Fixed
+
+- A brightness change the display cannot accept is no longer stored as if it had been applied.
 
 ## 0.1.2 - 2026-06-16
 

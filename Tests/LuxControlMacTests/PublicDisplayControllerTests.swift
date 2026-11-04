@@ -88,6 +88,30 @@ final class PublicDisplayControllerTests: XCTestCase {
         XCTAssertEqual(brightnessClient.writes, [1: 0.82])
     }
 
+    func testBrightnessWriteThrowsWhenDisplayCannotChangeBrightness() async throws {
+        let display = makeDisplay(id: 1, supportLevel: .brightnessOnly)
+        let brightnessClient = MockBrightnessClient(readValues: [:])
+        brightnessClient.allowsBrightnessChange = false
+        let controller = PublicDisplayController(
+            discovery: MockDisplayDiscovery(displays: [display]),
+            brightnessClient: brightnessClient,
+            boostClient: MockBoostClient()
+        )
+
+        do {
+            try await controller.setBrightness(BrightnessValue(percent: 80), for: display.id)
+            XCTFail("Expected writeFailed when brightness cannot be changed")
+        } catch DisplayControlError.writeFailed {
+            XCTAssertTrue(brightnessClient.writes.isEmpty)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let state = await controller.readState(for: display.id)
+        XCTAssertEqual(state.brightness, BrightnessValue(percent: 50))
+        XCTAssertFalse(state.boostEnabled)
+    }
+
     func testBrightnessWriteThrowsUnsupportedForDetectOnlyDisplay() async throws {
         try await assertBrightnessUnsupported(for: .detectOnly)
     }
@@ -208,6 +232,7 @@ private final class MockBrightnessClient: DisplayBrightnessClient, @unchecked Se
     private let lock = NSLock()
     private var values: [UInt32: Float]
     private var writtenValues: [UInt32: Float] = [:]
+    var allowsBrightnessChange = true
 
     var writes: [UInt32: Float] {
         lock.lock()
@@ -220,7 +245,7 @@ private final class MockBrightnessClient: DisplayBrightnessClient, @unchecked Se
     }
 
     func canChangeBrightness(for displayID: UInt32) -> Bool {
-        true
+        allowsBrightnessChange
     }
 
     func readBrightness(for displayID: UInt32) -> Float? {

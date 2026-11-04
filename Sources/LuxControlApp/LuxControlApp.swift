@@ -13,6 +13,7 @@ struct LuxControlApp: App {
         controller: PublicDisplayController(),
         store: SettingsStore()
     )
+    private let session: MenuSession
     private let launchAtLoginService = LaunchAtLoginService()
     private let hotkeyService: HotkeyService
 
@@ -20,10 +21,12 @@ struct LuxControlApp: App {
         NSApplication.shared.setActivationPolicy(.accessory)
         let model = model
         let launchAtLoginService = launchAtLoginService
+        let session = MenuSession(model: model)
+        self.session = session
 
         hotkeyService = HotkeyService { command in
             Task {
-                await Self.handleHotkey(command, model: model)
+                await Self.handleHotkey(command, model: model, session: session)
             }
         }
         // Global hotkeys: ⌘⌥= brighter, ⌘⌥- dimmer, ⌘⌥Space toggle Boost.
@@ -41,7 +44,7 @@ struct LuxControlApp: App {
 
     var body: some Scene {
         MenuBarExtra("LuxControl", systemImage: "sun.max") {
-            MenuBarView(model: model) {
+            MenuBarView(session: session) {
                 openSettings()
             }
                 .frame(width: 340)
@@ -55,7 +58,8 @@ struct LuxControlApp: App {
 
     private static func handleHotkey(
         _ command: HotkeyService.Command,
-        model: BrightnessModel
+        model: BrightnessModel,
+        session: MenuSession
     ) async {
         // The menu may never have been opened, so the snapshot can be empty.
         if await model.snapshot.selectedDisplay == nil {
@@ -74,6 +78,9 @@ struct LuxControlApp: App {
         } catch {
             // Failures are recorded in snapshot.lastError and surfaced in the menu.
         }
+
+        // An open menu reads this presentation. The command already wrote the model.
+        await session.reconcileFromModel()
     }
 
     private static func applyStartupState(

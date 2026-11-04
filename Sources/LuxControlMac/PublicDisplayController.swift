@@ -53,8 +53,10 @@ public actor PublicDisplayController: DisplayControlling {
 
         let key = target.stableKey
         let previous = states[key] ?? DisplayState(brightness: BrightnessValue(percent: 50), boostEnabled: false)
-        if let directDisplayID = directDisplayID(for: display),
-           brightnessClient.canChangeBrightness(for: directDisplayID) {
+        if let directDisplayID = directDisplayID(for: display) {
+            guard brightnessClient.canChangeBrightness(for: directDisplayID) else {
+                throw DisplayControlError.writeFailed("Display brightness cannot be changed.")
+            }
             do {
                 try brightnessClient.setBrightness(Float(value.percent) / 100, for: directDisplayID)
             } catch {

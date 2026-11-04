@@ -4,26 +4,27 @@ import SwiftUI
 import LuxControlCore
 
 struct MenuBarView: View {
-    let model: BrightnessModel
+    let session: MenuSession
     let openSettings: () -> Void
 
-    @State private var snapshot = BrightnessSnapshot()
-    @State private var selectedStableKey = ""
-    @State private var pendingSelectedKey: String?
-    @State private var brightness = 50.0
-    @State private var boostEnabled = false
-    @State private var isRefreshing = false
-    @State private var isMenuVisible = false
-    @State private var refreshTask: Task<Void, Never>?
-    @State private var selectTask: Task<Void, Never>?
-    @State private var boostWriteTask: Task<Void, Never>?
-    @State private var brightnessWriteTask: Task<Void, Never>?
+    @State private var presentation = MenuSession.Presentation(
+        displays: [],
+        selectedStableKey: "",
+        pendingStableKey: nil,
+        brightnessPercent: 50,
+        showsBrightnessPercent: true,
+        boostEnabled: false,
+        isRefreshing: false,
+        lastError: nil,
+        brightnessControlEnabled: false,
+        boostControlEnabled: false
+    )
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
-            if snapshot.displays.isEmpty {
+            if presentation.displays.isEmpty {
                 noDisplaysView
             } else {
                 boostHero
@@ -31,7 +32,7 @@ struct MenuBarView: View {
                 supportStatus
             }
 
-            if let lastError = snapshot.lastError {
+            if let lastError = presentation.lastError {
                 Text(lastError)
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -42,18 +43,20 @@ struct MenuBarView: View {
         }
         .padding(16)
         .onAppear {
-            isMenuVisible = true
-            startRefreshTask()
+            session.onPresentationChange = { presentation = $0 }
+            session.menuAppeared()
+            presentation = session.presentation
         }
         .onDisappear {
-            isMenuVisible = false
-            cancelTransientTasks()
+            session.menuDisappeared()
+            session.onPresentationChange = nil
         }
         .onReceive(NotificationCenter.default.publisher(
             for: NSApplication.didChangeScreenParametersNotification
         )) { _ in
             // A display was connected, disconnected, or reconfigured.
-            startRefreshTask()
+            session.displaysChanged()
+            presentation = session.presentation
         }
     }
 
@@ -72,7 +75,7 @@ struct MenuBarView: View {
 
             Spacer()
 
-            if !snapshot.displays.isEmpty {
+            if !presentation.displays.isEmpty {
                 displayPicker
                     .frame(width: 172)
             }
@@ -95,28 +98,29 @@ struct MenuBarView: View {
 
     private var displayPicker: some View {
         Picker("Display", selection: selectedDisplayBinding) {
-            ForEach(snapshot.displays) { display in
+            ForEach(presentation.displays) { display in
                 Text(display.name)
                     .tag(display.stableKey)
             }
         }
         .labelsHidden()
-        .disabled(snapshot.displays.isEmpty)
+        .disabled(presentation.displays.isEmpty)
     }
 
     private var boostHero: some View {
         Button {
-            guard selectedDisplay(in: snapshot)?.supportLevel == .full else {
+            guard displayedDisplay?.supportLevel == .full else {
                 return
             }
-            boostBinding.wrappedValue.toggle()
+            session.setBoostEnabled(!presentation.boostEnabled)
+            presentation = session.presentation
         } label: {
             VStack(spacing: 9) {
                 ZStack {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: boostEnabled
+                                colors: presentation.boostEnabled
                                     ? [
                                         Color(red: 1.0, green: 0.96, blue: 0.62),
                                         Color(red: 1.0, green: 0.72, blue: 0.0),
@@ -132,27 +136,27 @@ struct MenuBarView: View {
                             )
                         )
                         .shadow(
-                            color: boostEnabled ? .orange.opacity(0.34) : .clear,
+                            color: presentation.boostEnabled ? .orange.opacity(0.34) : .clear,
                             radius: 22,
                             x: 0,
                             y: 8
                         )
 
                     VStack(spacing: 2) {
-                        Image(systemName: boostEnabled ? "sun.max.fill" : "sun.max")
+                        Image(systemName: presentation.boostEnabled ? "sun.max.fill" : "sun.max")
                             .font(.system(size: 26, weight: .semibold))
 
-                        Text(boostEnabled ? "2x" : "1x")
+                        Text(presentation.boostEnabled ? "2x" : "1x")
                             .font(.system(size: 23, weight: .bold, design: .rounded))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(boostEnabled ? .black.opacity(0.78) : .secondary)
+                    .foregroundStyle(presentation.boostEnabled ? .black.opacity(0.78) : .secondary)
                 }
                 .frame(width: 126, height: 126)
                 .contentShape(Circle())
 
                 VStack(spacing: 2) {
-                    Text(boostEnabled ? "Boost active" : "Boost off")
+                    Text(presentation.boostEnabled ? "Boost active" : "Boost off")
                         .font(.callout.weight(.semibold))
 
                     Text(boostCaption)
@@ -164,7 +168,7 @@ struct MenuBarView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
-        .disabled(isChangingSelection || selectedDisplay(in: snapshot)?.supportLevel != .full)
+        .disabled(!presentation.boostControlEnabled)
     }
 
     private var brightnessControl: some View {
@@ -176,7 +180,7 @@ struct MenuBarView: View {
 
                 Spacer()
 
-                Text(isChangingSelection ? "--%" : "\(Int(brightness.rounded()))%")
+                Text(presentation.showsBrightnessPercent ? "\(presentation.brightnessPercent)%" : "--%")
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 38, alignment: .trailing)
@@ -189,9 +193,12 @@ struct MenuBarView: View {
                 Slider(
                     value: brightnessBinding,
                     in: 0...100,
-                    onEditingChanged: handleBrightnessEditingChanged
+                    onEditingChanged: { isEditing in
+                        session.brightnessEditingChanged(isEditing: isEditing)
+                        presentation = session.presentation
+                    }
                 )
-                    .disabled(isChangingSelection || !selectedDisplaySupportsBrightness)
+                    .disabled(!presentation.brightnessControlEnabled)
                     .tint(.orange)
 
                 Image(systemName: "sun.max")
@@ -203,7 +210,7 @@ struct MenuBarView: View {
     }
 
     private var supportStatus: some View {
-        Text(supportDescription(for: selectedDisplay(in: snapshot)))
+        Text(supportDescription(for: displayedDisplay))
             .font(.caption2)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -212,11 +219,12 @@ struct MenuBarView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             Button {
-                startRefreshTask()
+                session.displaysChanged()
+                presentation = session.presentation
             } label: {
                 Label("Refresh Displays", systemImage: "arrow.clockwise")
             }
-            .disabled(isRefreshing)
+            .disabled(presentation.isRefreshing)
 
             Spacer()
 
@@ -241,86 +249,36 @@ struct MenuBarView: View {
 
     private var selectedDisplayBinding: Binding<String> {
         Binding {
-            pendingSelectedKey ?? selectedStableKey
+            presentation.pendingStableKey ?? presentation.selectedStableKey
         } set: { stableKey in
-            pendingSelectedKey = stableKey
-            selectTask?.cancel()
-            selectTask = Task {
-                do {
-                    try Task.checkCancellation()
-                } catch {
-                    return
-                }
-                await model.selectDisplay(stableKey: stableKey)
-                guard isTaskStillActive() else {
-                    return
-                }
-                await refreshSnapshot()
-                await MainActor.run {
-                    selectTask = nil
-                }
-            }
-        }
-    }
-
-    private var isChangingSelection: Bool {
-        pendingSelectedKey != nil
-    }
-
-    private var boostBinding: Binding<Bool> {
-        Binding {
-            boostEnabled
-        } set: { enabled in
-            guard let targetStableKey = selectedStableKeyForCommand else {
-                return
-            }
-
-            boostEnabled = enabled
-            boostWriteTask?.cancel()
-            boostWriteTask = Task {
-                do {
-                    try Task.checkCancellation()
-                } catch {
-                    return
-                }
-                do {
-                    try await model.setBoostEnabled(enabled, forStableKey: targetStableKey)
-                } catch {
-                    // BrightnessModel records command failures in snapshot.lastError.
-                }
-                guard isTaskStillActive() else {
-                    return
-                }
-                await refreshSnapshot()
-                await MainActor.run {
-                    boostWriteTask = nil
-                }
-            }
+            session.select(stableKey: stableKey)
+            presentation = session.presentation
         }
     }
 
     private var brightnessBinding: Binding<Double> {
         Binding {
-            brightness
+            Double(presentation.brightnessPercent)
         } set: { value in
-            brightness = value.rounded()
-            scheduleLiveBrightnessWrite()
+            session.setBrightnessLive(value)
+            presentation = session.presentation
         }
     }
 
-    private var selectedDisplaySupportsBrightness: Bool {
-        switch selectedDisplay(in: snapshot)?.supportLevel {
-        case .full, .brightnessOnly:
-            return true
-        case .detectOnly, .unsupported, nil:
-            return false
+    private var isChangingSelection: Bool {
+        presentation.pendingStableKey != nil
+    }
+
+    private var displayedDisplay: Display? {
+        presentation.displays.first {
+            $0.stableKey == (presentation.pendingStableKey ?? presentation.selectedStableKey)
         }
     }
 
     private var boostCaption: String {
-        switch selectedDisplay(in: snapshot)?.supportLevel {
+        switch displayedDisplay?.supportLevel {
         case .full:
-            return boostEnabled ? "Extended brightness enabled" : "Tap to enable extended brightness"
+            return presentation.boostEnabled ? "Extended brightness enabled" : "Tap to enable extended brightness"
         case .brightnessOnly:
             return "Unavailable for this display"
         case .detectOnly, .unsupported:
@@ -328,191 +286,6 @@ struct MenuBarView: View {
         case nil:
             return "No display selected"
         }
-    }
-
-    @MainActor
-    private func applySnapshot(_ snapshot: BrightnessSnapshot) {
-        self.snapshot = snapshot
-        updateSelectedStableKey(with: snapshot)
-        clearPendingSelectionIfResolved(with: snapshot)
-
-        guard let selectedDisplay = selectedDisplay(in: snapshot),
-              let state = snapshot.states[selectedDisplay.stableKey] else {
-            brightness = 50
-            boostEnabled = false
-            return
-        }
-
-        brightness = Double(state.brightness.percent)
-        boostEnabled = state.boostEnabled
-    }
-
-    private func startRefreshTask() {
-        guard refreshTask == nil else {
-            return
-        }
-
-        refreshTask = Task {
-            await refreshDisplays()
-            await MainActor.run {
-                if isMenuVisible {
-                    refreshTask = nil
-                }
-            }
-        }
-    }
-
-    private func refreshDisplays() async {
-        let shouldRefresh = await MainActor.run {
-            guard !isRefreshing else {
-                return false
-            }
-            isRefreshing = true
-            return true
-        }
-        guard shouldRefresh else {
-            return
-        }
-
-        guard isTaskStillActive() else {
-            finishRefreshingIfVisible()
-            return
-        }
-
-        await model.refreshDisplays()
-        guard isTaskStillActive() else {
-            finishRefreshingIfVisible()
-            return
-        }
-        await refreshSnapshot()
-        finishRefreshingIfVisible()
-    }
-
-    @MainActor
-    private func isTaskStillActive() -> Bool {
-        isMenuVisible && !Task.isCancelled
-    }
-
-    @MainActor
-    private func finishRefreshingIfVisible() {
-        if isMenuVisible {
-            isRefreshing = false
-        }
-    }
-
-    private func refreshSnapshot() async {
-        let snapshot = await model.snapshot
-        guard isTaskStillActive() else {
-            return
-        }
-        applySnapshot(snapshot)
-    }
-
-    private func scheduleLiveBrightnessWrite() {
-        guard let targetStableKey = selectedStableKeyForCommand else {
-            return
-        }
-
-        brightnessWriteTask?.cancel()
-        let percent = Int(brightness.rounded())
-        brightnessWriteTask = Task {
-            // Debounce rapid slider movements so the display API is not flooded
-            // while still giving live feedback during the drag.
-            try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled else {
-                return
-            }
-            do {
-                try await model.setBrightness(.init(percent: percent), forStableKey: targetStableKey)
-            } catch {
-                // BrightnessModel records command failures in snapshot.lastError.
-            }
-            guard isTaskStillActive() else {
-                return
-            }
-            await MainActor.run {
-                brightnessWriteTask = nil
-            }
-        }
-    }
-
-    private func handleBrightnessEditingChanged(_ isEditing: Bool) {
-        guard !isEditing else {
-            return
-        }
-        guard let targetStableKey = selectedStableKeyForCommand else {
-            return
-        }
-
-        brightnessWriteTask?.cancel()
-        let percent = Int(brightness.rounded())
-        brightnessWriteTask = Task {
-            do {
-                try Task.checkCancellation()
-            } catch {
-                return
-            }
-            do {
-                try await model.setBrightness(.init(percent: percent), forStableKey: targetStableKey)
-            } catch {
-                // BrightnessModel records command failures in snapshot.lastError.
-            }
-
-            guard isTaskStillActive() else {
-                return
-            }
-            await refreshSnapshot()
-            await MainActor.run {
-                brightnessWriteTask = nil
-            }
-        }
-    }
-
-    private var selectedStableKeyForCommand: String? {
-        let stableKey = selectedStableKey
-        guard !stableKey.isEmpty else {
-            return nil
-        }
-        return stableKey
-    }
-
-    @MainActor
-    private func updateSelectedStableKey(with snapshot: BrightnessSnapshot) {
-        if pendingSelectedKey != nil {
-            return
-        }
-
-        if !selectedStableKey.isEmpty,
-           snapshot.displays.contains(where: { $0.stableKey == selectedStableKey }) {
-            return
-        }
-
-        selectedStableKey = snapshot.selectedDisplay?.stableKey ?? ""
-    }
-
-    @MainActor
-    private func clearPendingSelectionIfResolved(with snapshot: BrightnessSnapshot) {
-        guard let pendingSelectedKey,
-              snapshot.selectedDisplay?.stableKey == pendingSelectedKey,
-              snapshot.states[pendingSelectedKey] != nil else {
-            return
-        }
-
-        selectedStableKey = pendingSelectedKey
-        self.pendingSelectedKey = nil
-    }
-
-    private func selectedDisplay(in snapshot: BrightnessSnapshot) -> Display? {
-        snapshot.displays.first { $0.stableKey == (pendingSelectedKey ?? selectedStableKey) } ?? snapshot.selectedDisplay
-    }
-
-    private func cancelTransientTasks() {
-        refreshTask?.cancel()
-        selectTask?.cancel()
-        refreshTask = nil
-        selectTask = nil
-        pendingSelectedKey = nil
-        isRefreshing = false
     }
 
     private func supportDescription(for display: Display?) -> String {
