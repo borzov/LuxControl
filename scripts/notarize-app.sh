@@ -94,7 +94,10 @@ fi
 
 rm -f "$archive" "$archive.sha256"
 ditto -c -k --keepParent "$app_dir" "$archive"
-shasum -a 256 "$archive" > "$archive.sha256"
+(
+  cd "$(dirname "$archive")"
+  shasum -a 256 "$(basename "$archive")"
+) > "$archive.sha256"
 
 accepted=0
 for _ in 1 2 3 4 5 6; do

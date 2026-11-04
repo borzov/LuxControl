@@ -70,6 +70,9 @@ fi
 archive="$dist_dir/LuxControl-$version.zip"
 rm -f "$archive" "$archive.sha256"
 ditto -c -k --keepParent "$app_dir" "$archive"
-shasum -a 256 "$archive" > "$archive.sha256"
+(
+  cd "$(dirname "$archive")"
+  shasum -a 256 "$(basename "$archive")"
+) > "$archive.sha256"
 
 echo "$archive"
