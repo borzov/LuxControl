@@ -74,8 +74,23 @@ if [[ "$status" != "Accepted" ]]; then
   exit 1
 fi
 
-xcrun stapler staple "$app_dir"
-xcrun stapler validate "$app_dir"
+# Hosted runners often drop the CloudKit connection while fetching the ticket.
+stapled=0
+for attempt in 1 2 3 4 5 6 7 8; do
+  if xcrun stapler staple "$app_dir" && xcrun stapler validate "$app_dir"; then
+    stapled=1
+    break
+  fi
+  echo "stapling attempt ${attempt} failed" >&2
+  if [[ "$attempt" -lt 8 ]]; then
+    sleep 20
+  fi
+done
+
+if [[ "$stapled" -ne 1 ]]; then
+  echo "Could not staple the notarization ticket" >&2
+  exit 1
+fi
 
 rm -f "$archive" "$archive.sha256"
 ditto -c -k --keepParent "$app_dir" "$archive"
