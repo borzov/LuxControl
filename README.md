@@ -37,11 +37,7 @@ LuxControl requires macOS 14 Sonoma or newer. Release builds are checked on the 
 
 Download the release zip, move `LuxControl.app` to `/Applications`, and open it from there.
 
-The initial releases are not signed with an Apple Developer ID certificate. If macOS blocks the app after download, remove the quarantine attribute explicitly:
-
-```bash
-sudo xattr -cr /Applications/LuxControl.app
-```
+Release builds are signed with Developer ID and notarized. macOS checks that ticket on first open. If a confirmation dialog appears, confirm it there. No Terminal command is required.
 
 ## Releases
 

@@ -2,6 +2,12 @@
 
 All notable changes to LuxControl are documented here.
 
+## 0.1.3 - 2026-11-04
+
+### Changed
+
+- Release builds are signed with Developer ID and notarized. Installation no longer asks anyone to clear the quarantine attribute.
+
 ## 0.1.2 - 2026-06-16
 
 ### Added

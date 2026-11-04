@@ -54,11 +54,18 @@ cat > "$contents_dir/Info.plist" <<PLIST
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
 </dict>
 </plist>
 PLIST
 
 plutil -lint "$contents_dir/Info.plist"
+
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$app_dir"
+  codesign --verify --strict --verbose=2 "$app_dir"
+fi
 
 archive="$dist_dir/LuxControl-$version.zip"
 rm -f "$archive" "$archive.sha256"

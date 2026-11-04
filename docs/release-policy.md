@@ -25,4 +25,16 @@ Release candidates must pass the compatibility matrix for the three latest macOS
 
 ## Signing
 
-The initial public release is unsigned because no Developer ID certificate is stored in GitHub. Users may see the standard macOS warning for apps downloaded outside the App Store. Future signed releases should add notarization to the same GitHub Actions release workflow instead of moving release builds back to a local machine.
+The publish job signs `LuxControl.app` with the Developer ID Application certificate, using the hardened runtime and a secure timestamp. It then submits the zip to Apple's notary service, staples the ticket, and publishes that stapled zip. Compatibility jobs still build unsigned copies for launch checks. Those copies are not release artifacts.
+
+The certificate and the notary credential stay in GitHub Actions secrets:
+
+- `DEVELOPER_ID_P12_BASE64`
+- `DEVELOPER_ID_P12_PASSWORD`
+- `APPLE_API_KEY_ID`
+- `APPLE_API_ISSUER`
+- `APPLE_API_KEY_P8_BASE64`
+
+`APPLE_API_ISSUER` is the Team API key issuer. The key itself needs Developer access on the team. The publish job fails if any of these secrets is missing, so a release cannot go out unsigned.
+
+`scripts/package-app.sh` signs only when `CODESIGN_IDENTITY` is set. A local build is not a release artifact.
